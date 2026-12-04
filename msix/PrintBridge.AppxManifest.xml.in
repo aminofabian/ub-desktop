@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSIX manifest for the Microsoft Store app Kiosk Print Bridge
+  (docs/plans/PRINT_BRIDGE_MICROSOFT_STORE_PLAN.md, phase 4).
+  Filled in by desktop/scripts/package-msix.py (app print-bridge):
+  identity name and publisher come from Partner Center (Product identity of the
+  separate "Kiosk Print Bridge" product, NOT Kiosk POS) and must match exactly;
+  version from print-bridge-app/tauri.conf.json (0.a.b becomes 1.a.b.0).
+
+  Full trust: the app talks to the Windows print spooler and USB/COM ports
+  (through the bundled PowerShell print engine in print/) and listens on
+  127.0.0.1:19500 only, for the Kiosk web till in the browser.
+  Startup task: Windows starts it at sign-in once the person has opened it
+  once; they can turn that off in Task Manager > Startup apps.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap desktop rescap">
+
+  <Identity
+    Name="@IDENTITY_NAME@"
+    Publisher="@PUBLISHER@"
+    Version="@VERSION@"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>@DISPLAY_NAME@</DisplayName>
+    <PublisherDisplayName>@PUBLISHER_DISPLAY_NAME@</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="KioskPrintBridge" Executable="kiosk-print-bridge.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="@DISPLAY_NAME@"
+        Description="Lets the Kiosk till in your browser print receipts and open the cash drawer on this PC"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="kiosk-print-bridge.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="KioskPrintBridgeStartup" Enabled="true" DisplayName="Kiosk Print Bridge" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="privateNetworkClientServer" />
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

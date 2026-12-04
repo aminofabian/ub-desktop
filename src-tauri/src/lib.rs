@@ -30,6 +30,8 @@ use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder}
 mod backend;
 mod bundle;
 mod devices;
+mod keep_awake;
+mod lan_name;
 mod mariadb;
 mod supervisor;
 mod updater;
@@ -66,6 +68,10 @@ pub fn run() {
     // console), so every startup failure looked like "the app won't open".
     // Everything is mirrored to kiosk.log under APP_DATA for support.
     init_logging(supervisor.app_data());
+    // A name file left by a crash or kill would show a dead `.local` address
+    // in Settings until advertising starts again; drop it before the backend
+    // can read it.
+    lan_name::clear_stale(supervisor.app_data());
 
     log::info!("Kiosk Desktop starting (v{}).", env!("CARGO_PKG_VERSION"));
     log::info!("APP_DATA: {}", supervisor.app_data().display());
@@ -153,6 +159,7 @@ pub fn run() {
                 }
                 let state = app_handle.state::<Arc<AppState>>();
                 state.abort.store(true, Ordering::SeqCst);
+                lan_name::stop();
                 shutdown_children(state.inner(), &supervisor_for_event);
             }
         });
@@ -176,7 +183,7 @@ fn supervise(
         supervisor.app_data().to_path_buf(),
         Arc::clone(&state.restart_requested),
     );
-    match devices::wait_for_bridge_bind(&device_status, Duration::from_secs(2)) {
+    match device_status.wait_for_bind(Duration::from_secs(2)) {
         devices::BridgeStatus::Ready => {}
         devices::BridgeStatus::Failed(msg) => log::error!("Device bridge unavailable: {msg}"),
         devices::BridgeStatus::Starting => log::warn!(
@@ -358,7 +365,7 @@ fn boot_stack(
     supervisor: Arc<Supervisor>,
     state: Arc<AppState>,
     app: AppHandle,
-    device_status: &Arc<Mutex<devices::BridgeStatus>>,
+    device_status: &devices::BridgeHandle,
     splash_url: Option<&Url>,
 ) -> BootOutcome {
     let boot = (|| -> Result<(), BootError> {
@@ -423,6 +430,11 @@ fn boot_stack(
                     let _ = window.navigate(parsed);
                 }
             }
+            // Advertise `<shop>.local` for LAN tills (or stop, if sharing is
+            // off). Off-thread: it asks the backend for the shop's slug.
+            let app_data = supervisor.app_data().to_path_buf();
+            let port = supervisor.backend_port();
+            std::thread::spawn(move || lan_name::sync(&app_data, port));
             BootOutcome::Healthy
         }
         Err(err) => {
@@ -469,11 +481,10 @@ fn aborted(state: &AppState) -> bool {
 
 /// Human-readable note about the device bridge for the splash error surface;
 /// `None` when the bridge is up (no need to distract the user).
-fn device_bridge_note(status: &Mutex<devices::BridgeStatus>) -> Option<String> {
-    let state = status.lock().unwrap();
-    match &*state {
+fn device_bridge_note(status: &devices::BridgeHandle) -> Option<String> {
+    match status.status() {
         devices::BridgeStatus::Ready => None,
-        devices::BridgeStatus::Failed(msg) => Some(msg.clone()),
+        devices::BridgeStatus::Failed(msg) => Some(msg),
         devices::BridgeStatus::Starting => Some(
             "Port 19500 (printer / cash-drawer bridge) is busy — another Kiosk \
              instance may be running. Close it, or kill the stray kiosk-desktop \

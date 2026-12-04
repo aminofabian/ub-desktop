@@ -1,0 +1,34 @@
+[package]
+name = "kiosk-print-bridge"
+version = "0.1.0"
+description = "Kiosk Print Bridge — lets the Kiosk web till print receipts and open the cash drawer on this PC (Microsoft Store app)."
+authors = ["Kiosk"]
+license = "Proprietary"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+# Same crates and versions as the desktop shell (src-tauri/Cargo.lock was the
+# starting lockfile). `tray-icon` is a Tauri feature whose crate the shell's
+# lockfile already carries.
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+log = { version = "0.4", features = ["std"] }
+dirs = "5"
+kiosk-print-bridge-core = { path = "../print-bridge-core" }
+
+[target.'cfg(windows)'.dependencies]
+# System uptime, to start in the tray when Windows launches the app at sign-in.
+windows-sys = { version = "0.52", features = ["Win32_System_SystemInformation"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

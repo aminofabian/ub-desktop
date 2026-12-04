@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en-KE">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kiosk Print Bridge</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Kiosk Print Bridge</h1>
+        <p class="muted">Lets the Kiosk till in your browser print receipts and open the cash drawer on this PC.</p>
+      </header>
+
+      <section aria-labelledby="status-title">
+        <h2 id="status-title" class="sr-only">Status</h2>
+        <p id="status" class="status" role="status" aria-live="polite">Starting…</p>
+        <p id="status-detail" class="muted" hidden></p>
+      </section>
+
+      <section id="pending-section" aria-labelledby="pending-title" hidden>
+        <h2 id="pending-title">Asking to print</h2>
+        <ul id="pending" class="list"></ul>
+        <p class="muted small">Only allow a website you recognise — an allowed website can print and open the cash drawer.</p>
+      </section>
+
+      <section aria-labelledby="sites-title">
+        <h2 id="sites-title">Websites allowed on this PC</h2>
+        <p class="muted small">kiosk.ke sites can always print. Your shop's own domain needs your yes once.</p>
+        <ul id="approved" class="list"></ul>
+        <p id="approved-empty" class="muted small">None yet.</p>
+        <form id="add-site" class="row" novalidate>
+          <label for="site-input" class="sr-only">Your shop's website</label>
+          <input id="site-input" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="shop.example.co.ke" />
+          <button type="submit">Allow</button>
+        </form>
+        <p id="site-error" class="error small" role="alert" hidden></p>
+      </section>
+
+      <section aria-labelledby="printer-title">
+        <h2 id="printer-title">Receipt printer</h2>
+        <div class="row">
+          <label for="printer" class="sr-only">Printer</label>
+          <select id="printer"><option value="">Detect to list printers</option></select>
+          <button id="detect" type="button" class="secondary">Detect</button>
+        </div>
+        <div class="row">
+          <button id="test-print" type="button" class="secondary">Print test receipt</button>
+          <button id="drawer" type="button" class="secondary">Open cash drawer</button>
+        </div>
+        <p id="printer-msg" class="muted small" role="status" aria-live="polite"></p>
+      </section>
+
+      <footer class="muted small">
+        <p>Starts by itself when you sign in to Windows. To change that: Task Manager → Startup apps. Closing this window keeps printing on; Quit from the tray icon stops it.</p>
+        <p><span id="version"></span> · <button id="logs" type="button" class="link">Open log folder</button></p>
+      </footer>
+    </main>
+  </body>
+</html>

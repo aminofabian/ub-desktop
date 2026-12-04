@@ -41,6 +41,14 @@ rand = "0.8"
 # `Path::canonicalize()` produces; the JVM's nested-jar loader rejects
 # `\\?\`-prefixed paths with ClassNotFoundException in JarLauncher.
 dunce = "1"
+# ESC/POS printer + cash-drawer bridge on 127.0.0.1:19500, shared with the
+# standalone Kiosk Print Bridge (docs/plans/PRINT_BRIDGE_MICROSOFT_STORE_PLAN.md).
+kiosk-print-bridge-core = { path = "../print-bridge-core" }
+# Advertise the LAN-shared till as `<shop>.local` (mDNS) so tablets keep one
+# address when the router hands this PC a new IP (lan_name.rs). Pure Rust, no
+# async runtime, MIT/Apache-2.0. Approved by the owner 2026-12-04. Default
+# features off: `async` pulls flume's async half, which we don't use.
+mdns-sd = { version = "0.22", default-features = false, features = ["logging"] }
 
 [target.'cfg(unix)'.dependencies]
 # SIGTERM the JVM child on shutdown so the actuator gets a clean signal —
@@ -52,7 +60,9 @@ libc = "0.2"
 # Native MessageBox so startup failures are visible on Windows — with
 # `windows_subsystem = "windows"` there is no console, so `eprintln!` goes
 # nowhere and a dead app looks like "the installer did nothing".
-windows-sys = { version = "0.52", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+# Win32_System_Power: SetThreadExecutionState, so a LAN-shared till keeps the
+# PC from idle-sleeping (keep_awake.rs).
+windows-sys = { version = "0.52", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_Power"] }
 # In-app auto-update for the kiosk.ke download build (scope D1,
 # docs/desktop/AUTO_UPDATE.md). Approved by the owner 2026-12-04. Windows only:
 # the macOS build is not updated this way, and the Store MSIX updates through

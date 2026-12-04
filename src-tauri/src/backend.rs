@@ -55,6 +55,13 @@ pub fn start(cfg: &BackendConfig) -> io::Result<ChildProcess> {
             "127.0.0.1".to_string()
         }),
     };
+    // Browser tills on other devices can't reach a sleeping computer, so stay
+    // awake whenever the backend listens beyond loopback.
+    crate::keep_awake::set(
+        bind_env
+            .as_deref()
+            .is_some_and(|b| !matches!(b.trim(), "127.0.0.1" | "localhost" | "::1")),
+    );
     let mut command = Command::new(&java_bin);
     // Optional remote log reporting for support (Super Admin → Platform →
     // Logs): forward the shell's ingest key / URL to the JVM reporter so an

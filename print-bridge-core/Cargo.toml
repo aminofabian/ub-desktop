@@ -1,0 +1,19 @@
+[package]
+name = "kiosk-print-bridge-core"
+version = "0.1.0"
+description = "Local HTTP bridge for ESC/POS receipt printers and cash drawers on 127.0.0.1:19500. Shared by Kiosk Desktop and the standalone Kiosk Print Bridge."
+authors = ["Kiosk"]
+license = "Proprietary"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+
+[lib]
+name = "kiosk_print_bridge"
+
+# Same crates and major versions the desktop shell already uses, so its
+# Cargo.lock gains no new third-party packages.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+log = { version = "0.4", features = ["std"] }

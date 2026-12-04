@@ -636,6 +636,8 @@ mod imp {
         // Same flag as window close: the watchdog stops instead of restarting
         // the stack, and an in-flight boot bails out.
         ctx.state.abort.store(true, Ordering::SeqCst);
+        // Say goodbye for `<shop>.local` and drop the name file before we go.
+        crate::lan_name::stop();
         crate::shutdown_children(&ctx.state, &ctx.supervisor);
         // java.exe / mariadbd.exe hold files in the install folder until they
         // are fully gone; the ports closing is the last sign of life.

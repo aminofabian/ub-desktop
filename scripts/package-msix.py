@@ -19,6 +19,9 @@ Format notes (per Microsoft's APPX/MSIX package format):
     the signature, with the local-file-header size and a SHA-256 hash for each
     64 KiB block of the uncompressed data.
 
+Kiosk Print Bridge: add `--app print-bridge` (exe from print-bridge-app, the
+PowerShell print engine from frontend/scripts in print/, no JRE/MariaDB).
+
 Usage (identity values come from Partner Center → Product identity):
     python3 desktop/scripts/package-msix.py \
         --identity-name 12345Publisher.KioskPOS \
@@ -42,6 +45,35 @@ from xml.sax.saxutils import escape
 BLOCK = 64 * 1024
 DESKTOP = Path(__file__).resolve().parent.parent
 SRC = DESKTOP / "src-tauri"
+BRIDGE = DESKTOP / "print-bridge-app"
+PRINT_SCRIPTS = DESKTOP.parent / "frontend" / "scripts"
+WIN_RELEASE = "target/x86_64-pc-windows-msvc/release"
+
+# What each app puts in its package. `desktop` is Kiosk POS (the default, so the
+# existing command line is unchanged); `print-bridge` is the Store app Kiosk
+# Print Bridge (docs/plans/PRINT_BRIDGE_MICROSOFT_STORE_PLAN.md, phase 4).
+APPS = {
+    "desktop": {
+        "manifest": DESKTOP / "msix/AppxManifest.xml.in",
+        "tauri_conf": SRC / "tauri.conf.json",
+        "display_name": "Kiosk POS",
+        "exe_name": "kiosk-desktop.exe",
+        "exe": SRC / WIN_RELEASE / "kiosk-desktop.exe",
+        "out_dir": SRC / WIN_RELEASE / "bundle/msix",
+        "out_stem": "kiosk-desktop",
+    },
+    "print-bridge": {
+        "manifest": DESKTOP / "msix/PrintBridge.AppxManifest.xml.in",
+        "tauri_conf": BRIDGE / "tauri.conf.json",
+        "display_name": "Kiosk Print Bridge",
+        "exe_name": "kiosk-print-bridge.exe",
+        "exe": BRIDGE / WIN_RELEASE / "kiosk-print-bridge.exe",
+        "out_dir": BRIDGE / WIN_RELEASE / "bundle/msix",
+        "out_stem": "kiosk-print-bridge",
+    },
+}
+# The Windows print engine the bridge runs (the same files the desktop bundles).
+PRINT_ENGINE = ("till-print-bridge-windows.ps1", "windows-raw-print.ps1")
 
 CONTENT_TYPES = {
     "exe": "application/x-msdownload",
@@ -112,36 +144,50 @@ def iter_blocks(path: Path | None, data: bytes | None):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--app", choices=sorted(APPS), default="desktop", help="which app to package (default: desktop = Kiosk POS)")
     ap.add_argument("--identity-name", required=True)
     ap.add_argument("--publisher", required=True, help='e.g. "CN=…" exactly as in Partner Center')
     ap.add_argument("--publisher-display-name", required=True)
-    ap.add_argument("--display-name", default="Kiosk POS")
+    ap.add_argument("--display-name", help="default: Kiosk POS / Kiosk Print Bridge")
     ap.add_argument("--version", help="MSIX version a.b.c.0 (default: from tauri.conf.json)")
-    ap.add_argument("--exe", default=str(SRC / "target/x86_64-pc-windows-msvc/release/kiosk-desktop.exe"))
-    ap.add_argument("--resources", default=str(SRC / "Resources-windows"))
+    ap.add_argument("--exe", help="default: the app's x86_64-pc-windows-msvc release exe")
+    ap.add_argument("--resources", default=str(SRC / "Resources-windows"), help="desktop only")
+    ap.add_argument("--print-scripts", default=str(PRINT_SCRIPTS), help="print-bridge only: folder with the PowerShell print engine")
     ap.add_argument("--icons", default=str(SRC / "icons"))
     ap.add_argument("--out")
     args = ap.parse_args()
+    app = APPS[args.app]
+    display_name = args.display_name or app["display_name"]
 
-    app_version = json.loads((SRC / "tauri.conf.json").read_text())["version"]
+    app_version = json.loads(app["tauri_conf"].read_text())["version"]
     version = args.version or msix_version(app_version)
     if not re.fullmatch(r"[1-9]\d{0,4}\.\d{1,5}\.\d{1,5}\.0", version):
         raise SystemExit(f"invalid MSIX version {version!r} (need a.b.c.0, a ≥ 1)")
 
-    exe, res, icons = Path(args.exe), Path(args.resources), Path(args.icons)
-    for p in (exe, res / "jre", res / "mariadb", res / "jar"):
-        if not p.exists():
-            raise SystemExit(f"missing build output: {p} — run release.sh first")
+    exe, res, icons = Path(args.exe or app["exe"]), Path(args.resources), Path(args.icons)
+    if args.app == "desktop":
+        for p in (exe, res / "jre", res / "mariadb", res / "jar"):
+            if not p.exists():
+                raise SystemExit(f"missing build output: {p} — run release.sh first")
+    else:
+        if not exe.exists():
+            raise SystemExit(
+                f"missing build output: {exe} — run `cargo tauri build --runner cargo-xwin "
+                "--target x86_64-pc-windows-msvc` in print-bridge-app first"
+            )
+        for name in PRINT_ENGINE:
+            if not (Path(args.print_scripts) / name).is_file():
+                raise SystemExit(f"missing print engine {Path(args.print_scripts) / name}")
     for name in ("StoreLogo.png", "Square150x150Logo.png", "Square44x44Logo.png"):
         if not (icons / name).exists():
             raise SystemExit(f"missing icon {icons / name}")
 
-    manifest = (DESKTOP / "msix/AppxManifest.xml.in").read_text(encoding="utf-8")
+    manifest = app["manifest"].read_text(encoding="utf-8")
     for key, val in {
         "IDENTITY_NAME": args.identity_name,
         "PUBLISHER": args.publisher,
         "PUBLISHER_DISPLAY_NAME": args.publisher_display_name,
-        "DISPLAY_NAME": args.display_name,
+        "DISPLAY_NAME": display_name,
         "VERSION": version,
     }.items():
         manifest = manifest.replace(f"@{key}@", escape(val, {'"': "&quot;"}))
@@ -149,16 +195,19 @@ def main() -> int:
         raise SystemExit("unfilled placeholder left in AppxManifest.xml")
     manifest_bytes = manifest.encode("utf-8")
 
-    layout = {
-        "kiosk-desktop.exe": exe,
-        "resources": res,
-        "Assets/StoreLogo.png": icons / "StoreLogo.png",
-        "Assets/Square150x150Logo.png": icons / "Square150x150Logo.png",
-        "Assets/Square44x44Logo.png": icons / "Square44x44Logo.png",
-    }
+    layout: dict[str, Path] = {app["exe_name"]: exe}
+    if args.app == "desktop":
+        layout["resources"] = res
+    else:
+        # print/ next to the exe: the first place the app looks (print-bridge-app/src/main.rs).
+        for name in PRINT_ENGINE:
+            layout[f"print/{name}"] = Path(args.print_scripts) / name
+    layout["Assets/StoreLogo.png"] = icons / "StoreLogo.png"
+    layout["Assets/Square150x150Logo.png"] = icons / "Square150x150Logo.png"
+    layout["Assets/Square44x44Logo.png"] = icons / "Square44x44Logo.png"
     files = collect(layout)
 
-    out = Path(args.out) if args.out else SRC / f"target/x86_64-pc-windows-msvc/release/bundle/msix/kiosk-desktop-{version}-x64.msix"
+    out = Path(args.out) if args.out else app["out_dir"] / f"{app['out_stem']}-{version}-x64.msix"
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.exists():
         out.unlink()
