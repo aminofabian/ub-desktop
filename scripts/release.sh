@@ -18,6 +18,11 @@
 #   WINDOWS_SIGN_PFX_PATH=/path/cert.pfx   path to a code-signing certificate (PKCS#12)
 #   WINDOWS_SIGN_PFX_PASSWORD=secret       password for that .pfx (omit if no password)
 #   WINDOWS_SIGN_TIMESTAMP_URL=url         RFC3161 timestamp server (default: DigiCert)
+#   When set, every PE file is signed (staged JRE/MariaDB, app exe, uninstaller,
+#   installer) and the finished installer is unpacked and checked — the
+#   Microsoft Store rejects installers containing unsigned PE files.
+#   ALLOW_REPLACE_RELEASE_ASSETS=1          re-upload into an existing tag (never
+#                                           for a version submitted to the Store)
 #
 # Prerequisites (one-time):
 #   brew install nsis llvm lld bun
@@ -25,6 +30,13 @@
 #   cargo install cargo-xwin --locked
 #   gh auth login                    (only needed for the upload step)
 set -euo pipefail
+
+# makensis (3.12 and 3.13, Homebrew arm64) aborts with std::bad_alloc on the
+# first `Exch` it compiles when no locale is set — the "out of memory" NSIS
+# failure seen on 2026-12-03/04. A UTF-8 locale avoids it.
+if [ -z "${LC_ALL:-}${LANG:-}" ]; then
+  export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -40,7 +52,7 @@ for arg in "$@"; do
     --macos) BUILD_MACOS=1 ;;
     --no-upload) DO_UPLOAD=0 ;;
     -h|--help)
-      sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) echo "unknown argument: $arg" >&2; exit 1 ;;
@@ -155,6 +167,14 @@ echo "  ok ($(du -h "$WB" | cut -f1))."
 # ── 4. Stage Windows resources (JRE + MariaDB + jar + config) ──────────────
 say "4/7  Stage Windows resources"
 bash "$DESKTOP/scripts/prepare-windows-resources.sh"
+# The Microsoft Store requires every PE inside the installer to be signed. The
+# MariaDB winx64 zip ships unsigned binaries (the Temurin JRE is already
+# signed), so sign whatever is unsigned before NSIS packs it.
+if [ -n "${WINDOWS_SIGN_PFX_PATH:-}" ]; then
+  echo "  signing staged resources…"
+  bash "$SCRIPT_DIR/sign-windows-pe.sh" --dir "$SRC/Resources-windows"
+  bash "$SCRIPT_DIR/sign-windows-pe.sh" --check "$SRC/Resources-windows"
+fi
 
 # ── 5. Build the Windows installer (cross-compile) ─────────────────────────
 say "5/7  Windows installer (cargo-xwin cross-build)"
@@ -168,7 +188,13 @@ if [ "$(uname)" = "Darwin" ]; then
   LLD_BIN="$(brew --prefix lld 2>/dev/null)/bin"
   export PATH="${LLVM_BIN:+$LLVM_BIN:}${LLD_BIN:+$LLD_BIN:}$PATH"
 fi
-(cd "$SRC" && cargo tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc)
+TAURI_BUILD_ARGS=(--runner cargo-xwin --target x86_64-pc-windows-msvc)
+if [ -n "${WINDOWS_SIGN_PFX_PATH:-}" ]; then
+  # Tauri calls this for the app exe, the NSIS uninstaller and the installer.
+  SIGN_CONF="$(python3 -c 'import json,sys; print(json.dumps({"bundle":{"windows":{"signCommand":{"cmd":"bash","args":[sys.argv[1],"%1"]}}}}))' "$SCRIPT_DIR/sign-windows-pe.sh")"
+  TAURI_BUILD_ARGS+=(--config "$SIGN_CONF")
+fi
+(cd "$SRC" && cargo tauri build "${TAURI_BUILD_ARGS[@]}")
 WIN_EXE="$(ls -t "$SRC"/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe 2>/dev/null | head -1)"
 [ -n "$WIN_EXE" ] && [ -f "$WIN_EXE" ] || die "Windows installer not produced"
 echo "  → $WIN_EXE"
@@ -177,15 +203,22 @@ echo "  → $WIN_EXE"
 # SmartScreen show the publisher instead of "More info → Run anyway". Runs after
 # the NSIS bundle is produced so the normalized/uploaded artifact is signed.
 if [ -n "${WINDOWS_SIGN_PFX_PATH:-}" ]; then
-  TS_URL="${WINDOWS_SIGN_TIMESTAMP_URL:-http://timestamp.digicert.com}"
   say "Signing the Windows installer (osslsigncode)"
-  SIGN_ARGS=(-pkcs12 "$WINDOWS_SIGN_PFX_PATH" -t "$TS_URL" -h sha256)
-  if [ -n "${WINDOWS_SIGN_PFX_PASSWORD:-}" ]; then
-    SIGN_ARGS+=(-pass "$WINDOWS_SIGN_PFX_PASSWORD")
-  fi
-  osslsigncode sign "${SIGN_ARGS[@]}" -in "$WIN_EXE" -out "$WIN_EXE.signed"
-  mv "$WIN_EXE.signed" "$WIN_EXE"
+  # Tauri's signCommand normally signed it already; this is a no-op then.
+  bash "$SCRIPT_DIR/sign-windows-pe.sh" "$WIN_EXE"
   echo "  signed → $WIN_EXE"
+  # Store certification rejects the installer if any PE inside it is
+  # unsigned — unpack it and check every file before anything is uploaded.
+  SEVENZ="$(command -v 7zz || command -v 7z || true)"
+  if [ -n "$SEVENZ" ]; then
+    CHECK_DIR="$(mktemp -d)"
+    "$SEVENZ" x -y -o"$CHECK_DIR" "$WIN_EXE" >/dev/null
+    bash "$SCRIPT_DIR/sign-windows-pe.sh" --check "$WIN_EXE" "$CHECK_DIR" \
+      || die "unsigned files inside the installer (listed above) — the Microsoft Store would reject it"
+    rm -rf "$CHECK_DIR"
+  else
+    echo "  ⚠ 7zz not found (brew install sevenzip) — could not check the files inside the installer"
+  fi
 else
   echo "  (unsigned — SmartScreen will prompt 'More info → Run anyway')"
 fi
@@ -279,6 +312,12 @@ NOTES="Kiosk Desktop v$VERSION — the offline-first POS.
 - Fully offline: bundles MariaDB, a JRE, and the WebView2 runtime.
 - ${#ASSETS[@]} platform installer(s): ${ASSETS[*]}"
 if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+  # The Microsoft Store downloads the installer from this release URL and
+  # requires the file behind a submitted URL never to change. Replacing an
+  # existing asset is therefore opt-in: bump the version instead.
+  if [ "${ALLOW_REPLACE_RELEASE_ASSETS:-0}" != "1" ]; then
+    die "release $RELEASE_TAG already exists. Its installer URL may already be submitted to the Microsoft Store, where the file must never change. Bump the version (RELEASE_VERSION=…), or set ALLOW_REPLACE_RELEASE_ASSETS=1 if this version was never submitted."
+  fi
   gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --repo "$GH_REPO" --clobber
   echo "  release existed — uploaded ${#ASSETS[@]} asset(s)."
 else
