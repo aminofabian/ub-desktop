@@ -2,22 +2,25 @@
 //!
 //! Browser tills on tablets used to save `http://192.168.x.x:5050`. When the
 //! router hands this PC a new IP (reboot, lease renewal) every saved till
-//! breaks. With a name, tablets save `http://palmart.local:5050` and the name
+//! breaks. With a name, tablets save `http://kiosk.local:5050` and the name
 //! follows the PC: `mdns-sd` re-announces the new address by itself
 //! (`enable_addr_auto`). iPadOS/iOS, macOS and Windows 10+ resolve `.local`;
 //! Android support depends on the version, so Settings keeps the IP as a
 //! fallback. On Windows the backend opens inbound UDP 5353 for us
 //! (`DesktopLanService`), or queries from tablets never arrive.
 //!
-//! - The label is the shop's slug, read from the backend's
-//!   `/api/v1/desktop/setup/status` (unauthenticated; the slug is already the
-//!   public storefront subdomain). Nothing is advertised before setup is done.
+//! - The label comes from the shop's custom domain (`mamashop.co.ke` →
+//!   `mamashop.local`, a leading `www.` skipped), read from the backend's
+//!   `/api/v1/desktop/setup/status` (unauthenticated; the domain is public).
+//!   A shop without a custom domain is `kiosk.local`: the storefront slug can
+//!   be a throwaway (`test`) and must not leak onto the LAN. Nothing is
+//!   advertised before setup is done.
 //! - A failed or slow lookup never changes the name: we keep advertising what
 //!   we had, because a rename strands every tablet saved on the old name.
 //! - If another device already answers for that name, mdns-sd picks
 //!   `<label>-2.local` (RFC 6762 §9) and we record that instead. Two Kiosk
-//!   Desktop PCs of the same shop on one network therefore get `palmart` and
-//!   `palmart-2` in boot order.
+//!   Desktop PCs of the same shop on one network therefore get `kiosk` and
+//!   `kiosk-2` in boot order.
 //! - The name actually advertised is written to `APP_DATA/conf/lan-mdns-host`
 //!   for the backend to show in Settings; the file is removed when we stop and
 //!   at process start ([`clear_stale`]).
@@ -38,7 +41,7 @@ use mdns_sd::{DaemonEvent, IfKind, ServiceDaemon, ServiceInfo};
 
 const SERVICE_TYPE: &str = "_http._tcp.local.";
 const INSTANCE_NAME: &str = "Kiosk till";
-/// Shop set up, but with no storefront slug (offline-only shop).
+/// Shop set up, but with no custom domain.
 const FALLBACK_LABEL: &str = "kiosk";
 /// DNS label limit (RFC 1035).
 const MAX_LABEL_LEN: usize = 63;
@@ -272,19 +275,20 @@ fn parse_setup_status(body: &str) -> Option<ShopName> {
     let value: serde_json::Value = serde_json::from_str(body).ok()?;
     match value.get("setupRequired")?.as_bool()? {
         true => Some(ShopName::NotSetUp),
-        false => Some(ShopName::Known(label_from_shop_host(
-            value.get("shopHost").and_then(|v| v.as_str()),
+        false => Some(ShopName::Known(label_from_custom_domain(
+            value.get("customDomain").and_then(|v| v.as_str()),
         ))),
     }
 }
 
-/// First label of the shop host, cut down to a valid DNS label:
-/// lowercase ASCII letters, digits and single inner hyphens, at most 63
-/// characters. `kiosk` when nothing usable is left.
-pub(crate) fn label_from_shop_host(shop_host: Option<&str>) -> String {
-    let first = shop_host
-        .and_then(|h| h.trim().split('.').next())
-        .unwrap_or("");
+/// First label of the custom domain (after a leading `www.`), cut down to a
+/// valid DNS label: lowercase ASCII letters, digits and single inner hyphens,
+/// at most 63 characters. `kiosk` when there is no domain or nothing usable
+/// is left.
+pub(crate) fn label_from_custom_domain(domain: Option<&str>) -> String {
+    let domain = domain.map(|d| d.trim().to_ascii_lowercase()).unwrap_or_default();
+    let domain = domain.strip_prefix("www.").unwrap_or(&domain);
+    let first = domain.split('.').next().unwrap_or("");
     let mut out = String::new();
     for c in first.chars() {
         let c = c.to_ascii_lowercase();
@@ -307,13 +311,15 @@ pub(crate) fn label_from_shop_host(shop_host: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{label_from_shop_host, parse_setup_status, ShopName};
+    use super::{label_from_custom_domain, parse_setup_status, ShopName};
 
     #[test]
     fn reads_the_setup_status() {
         assert_eq!(
-            parse_setup_status(r#"{"setupRequired":false,"shopHost":"palmart.kiosk.ke"}"#),
-            Some(ShopName::Known("palmart".into()))
+            parse_setup_status(
+                r#"{"setupRequired":false,"shopHost":"mamashop.co.ke","customDomain":"mamashop.co.ke"}"#
+            ),
+            Some(ShopName::Known("mamashop".into()))
         );
         assert_eq!(
             parse_setup_status(r#"{"setupRequired":false}"#),
@@ -326,6 +332,17 @@ mod tests {
     }
 
     #[test]
+    fn a_kiosk_subdomain_is_not_the_lan_name() {
+        // No custom domain: the slug (`test`) must not become `test.local`.
+        assert_eq!(
+            parse_setup_status(
+                r#"{"setupRequired":false,"shopHost":"test.kiosk.ke","customDomain":null}"#
+            ),
+            Some(ShopName::Known("kiosk".into()))
+        );
+    }
+
+    #[test]
     fn an_unexpected_answer_is_not_a_name() {
         assert_eq!(parse_setup_status("<html>502</html>"), None);
         assert_eq!(parse_setup_status(r#"{"error":"busy"}"#), None);
@@ -333,22 +350,24 @@ mod tests {
     }
 
     #[test]
-    fn uses_the_slug_from_the_shop_host() {
-        assert_eq!(label_from_shop_host(Some("palmart.kiosk.ke")), "palmart");
+    fn uses_the_first_label_of_the_custom_domain() {
+        assert_eq!(label_from_custom_domain(Some("mamashop.co.ke")), "mamashop");
+        assert_eq!(label_from_custom_domain(Some("WWW.MamaShop.com")), "mamashop");
     }
 
     #[test]
     fn falls_back_to_kiosk() {
-        assert_eq!(label_from_shop_host(None), "kiosk");
-        assert_eq!(label_from_shop_host(Some("")), "kiosk");
-        assert_eq!(label_from_shop_host(Some("---.kiosk.ke")), "kiosk");
+        assert_eq!(label_from_custom_domain(None), "kiosk");
+        assert_eq!(label_from_custom_domain(Some("")), "kiosk");
+        assert_eq!(label_from_custom_domain(Some("www.")), "kiosk");
+        assert_eq!(label_from_custom_domain(Some("---.co.ke")), "kiosk");
     }
 
     #[test]
     fn makes_a_valid_dns_label() {
-        assert_eq!(label_from_shop_host(Some("Mama_Njeri  Shop.kiosk.ke")), "mama-njeri-shop");
-        assert_eq!(label_from_shop_host(Some("duka-la-wote-.kiosk.ke")), "duka-la-wote");
+        assert_eq!(label_from_custom_domain(Some("Mama_Njeri  Shop.co.ke")), "mama-njeri-shop");
+        assert_eq!(label_from_custom_domain(Some("duka-la-wote-.com")), "duka-la-wote");
         let long = "a".repeat(80);
-        assert_eq!(label_from_shop_host(Some(&long)).len(), 63);
+        assert_eq!(label_from_custom_domain(Some(&long)).len(), 63);
     }
 }
