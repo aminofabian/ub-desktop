@@ -271,8 +271,16 @@ if [ "$WITH_UPDATER" = 1 ]; then
   # Only nsis-updater/: with the offline WebView2 installer, Tauri builds a
   # separate updater installer there. (The nsis/ one may be re-signed below,
   # which would break its .sig.) `_<v>_` anchors the version: 0.0.2 ≠ 0.0.26.
-  UPD_EXE="$(ls -t "$BUNDLE_DIR"/nsis-updater/*_"$VERSION"_*-setup.exe 2>/dev/null | head -1)"
-  [ -n "$UPD_EXE" ] && [ -f "$UPD_EXE.sig" ] || die "updater artifact or its .sig not produced in $BUNDLE_DIR/nsis-updater"
+  # `|| true`: under `set -o pipefail` a glob with no match would end the
+  # script here silently, before `die` can say why.
+  UPD_EXE="$(ls -t "$BUNDLE_DIR"/nsis-updater/*_"$VERSION"_*-setup.exe 2>/dev/null | head -1 || true)"
+  # tauri-cli 2.12 (offline WebView2 mode included) writes no nsis-updater/:
+  # the signed nsis/ installer is the update. Usable only when it was not
+  # Authenticode-signed after Tauri signed it, which would break its .sig.
+  if [ -z "$UPD_EXE" ] && [ -z "${WINDOWS_SIGN_PFX_PATH:-}" ]; then
+    UPD_EXE="$(ls -t "$BUNDLE_DIR"/nsis/*_"$VERSION"_*-setup.exe 2>/dev/null | head -1 || true)"
+  fi
+  [ -n "$UPD_EXE" ] && [ -f "$UPD_EXE.sig" ] || die "updater artifact or its .sig not produced in $BUNDLE_DIR/nsis-updater (or nsis/)"
   UPD_SIG="$UPD_EXE.sig"
   # The .sig is base64 of a minisign file; its trusted comment must name this
   # version or every till rejects the update (requireSignedVersion).
