@@ -152,6 +152,14 @@ pub fn start(cfg: &MariadbConfig) -> io::Result<ChildProcess> {
         .arg(format!("--datadir={}", cfg.datadir.display()))
         .arg(format!("--port={}", cfg.port))
         .arg("--bind-address=127.0.0.1")
+        // Fixed to Kenya time (no daylight saving), never the PC's Windows
+        // zone. TIMESTAMP columns are converted with the session zone, so a
+        // till whose Windows zone was wrong, or was later corrected, read every
+        // older sale hours off (a Pacific-time PC moved to Nairobi showed
+        // yesterday's afternoon as today). Tills already on Nairobi time see
+        // no change. The backend re-takes synced sale times from the online
+        // shop once (DesktopSyncPullService.SALE_TIME_REPAIR_MARKER).
+        .arg("--default-time-zone=+03:00")
         .arg(format!("--pid-file={}", cfg.pid_file.display()))
         .arg(format!("--log-error={}", cfg.log_file.display()));
     // Unix sockets don't exist on Windows (`--socket` there means a named
