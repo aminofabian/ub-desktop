@@ -3,7 +3,7 @@ name = "kiosk-desktop"
 # Keep in sync with src-tauri/tauri.conf.json — release.sh bumps both. The
 # shell's kiosk.log prints this version, so a stale value here makes support
 # logs claim the wrong release.
-version = "0.0.25"
+version = "0.0.26"
 description = "Kiosk for desktop — thin Tauri shell over Spring Boot + MariaDB."
 authors = ["Kiosk"]
 license = "Proprietary"
@@ -53,6 +53,13 @@ libc = "0.2"
 # `windows_subsystem = "windows"` there is no console, so `eprintln!` goes
 # nowhere and a dead app looks like "the installer did nothing".
 windows-sys = { version = "0.52", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+# In-app auto-update for the kiosk.ke download build (scope D1,
+# docs/desktop/AUTO_UPDATE.md). Approved by the owner 2026-12-04. Windows only:
+# the macOS build is not updated this way, and the Store MSIX updates through
+# the Store (the shell switches the updater off inside the package).
+# Pinned to 2.12.x: 2.13+ needs tauri ^2.12 and we are on 2.11. No `zip`
+# feature — the updater artifact is the bare NSIS installer.
+tauri-plugin-updater = { version = "~2.12.0", default-features = false, features = ["rustls-tls", "system-proxy"] }
 
 [profile.release]
 opt-level = 3

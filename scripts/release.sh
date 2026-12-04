@@ -8,6 +8,16 @@
 #   bash desktop/scripts/release.sh                 # Windows installer only
 #   bash desktop/scripts/release.sh --macos         # Windows + macOS (host arch)
 #   bash desktop/scripts/release.sh --no-upload     # build + stage, skip upload
+#   bash desktop/scripts/release.sh --prerelease    # test release: tills don't see it
+#   bash desktop/scripts/release.sh --no-updater    # no auto-update artifacts (avoid)
+#
+# Auto-update (docs/desktop/AUTO_UPDATE.md) — required unless --no-updater:
+#   TAURI_SIGNING_PRIVATE_KEY=~/.tauri/kiosk-updater.key   path to (or content of)
+#                                   the updater signing key — never commit it
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD=…                    its password
+#   tauri-cli 2.12+ (signs the version into each .sig; tills reject unsigned versions)
+#   The release gets kiosk-desktop-<v>-windows-x86_64-update.exe + latest.json and
+#   is created as a draft, then published, so tills never see a half upload.
 #
 # Env overrides:
 #   GITHUB_REPO=owner/repo          default: detected from the frontend git remote
@@ -47,12 +57,16 @@ BACKEND="$ROOT/backend"
 
 BUILD_MACOS=0
 DO_UPLOAD=1
+WITH_UPDATER=1
+PRERELEASE=0
 for arg in "$@"; do
   case "$arg" in
     --macos) BUILD_MACOS=1 ;;
     --no-upload) DO_UPLOAD=0 ;;
+    --no-updater) WITH_UPDATER=0 ;;
+    --prerelease) PRERELEASE=1 ;;
     -h|--help)
-      sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) echo "unknown argument: $arg" >&2; exit 1 ;;
@@ -110,6 +124,27 @@ if [ -n "${WINDOWS_SIGN_PFX_PATH:-}" ]; then
   echo "  code-signing: enabled ($WINDOWS_SIGN_PFX_PATH)"
 else
   echo "  code-signing: disabled (set WINDOWS_SIGN_PFX_PATH to sign the installer)"
+fi
+if [ "$WITH_UPDATER" = 1 ]; then
+  [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] \
+    || die "TAURI_SIGNING_PRIVATE_KEY is not set — tills could not verify this release. See docs/desktop/AUTO_UPDATE.md (or pass --no-updater)."
+  UPDATER_PUBKEY="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('plugins',{}).get('updater',{}).get('pubkey','').strip())" "$SRC/tauri.windows.conf.json")"
+  [ -n "$UPDATER_PUBKEY" ] \
+    || die "plugins.updater.pubkey is empty in src-tauri/tauri.windows.conf.json — paste the public key first (docs/desktop/AUTO_UPDATE.md)."
+  # Tills require the version inside the signature (requireSignedVersion);
+  # tauri-cli only writes it from 2.12.
+  CLI_VERSION="$(cargo tauri --version 2>/dev/null | awk '{print $2}')"
+  python3 -c "import sys; v=[int(x) for x in sys.argv[1].split('.')[:2]]; sys.exit(0 if v>=[2,12] else 1)" "${CLI_VERSION:-0.0}" \
+    || die "tauri-cli ${CLI_VERSION:-?} is too old to sign the version into the update — run: cargo install tauri-cli --version '~2.12' --locked"
+  # Tills read the endpoint baked into the build; publishing latest.json to
+  # any other repo would reach no till.
+  UPDATER_REPO="$(python3 -c "import json,re,sys; e=json.load(open(sys.argv[1]))['plugins']['updater']['endpoints'][0]; m=re.match(r'https://github.com/([^/]+/[^/]+)/releases/', e); print(m.group(1) if m else '')" "$SRC/tauri.windows.conf.json")"
+  if [ -n "$UPDATER_REPO" ] && [ -n "$GH_REPO" ] && [ "$UPDATER_REPO" != "$GH_REPO" ]; then
+    die "this release would go to $GH_REPO but tills read updates from $UPDATER_REPO (tauri.windows.conf.json) — unset GITHUB_REPO or fix the endpoint"
+  fi
+  echo "  auto-update: enabled (tauri-cli $CLI_VERSION)"
+else
+  echo "  ⚠ auto-update: DISABLED (--no-updater) — tills will not be offered this version"
 fi
 [ -f "$BACKEND/gradlew" ] || die "backend/gradlew not found"
 [ -d "$FRONTEND" ] || die "frontend/ not found"
@@ -194,8 +229,13 @@ if [ -n "${WINDOWS_SIGN_PFX_PATH:-}" ]; then
   SIGN_CONF="$(python3 -c 'import json,sys; print(json.dumps({"bundle":{"windows":{"signCommand":{"cmd":"bash","args":[sys.argv[1],"%1"]}}}}))' "$SCRIPT_DIR/sign-windows-pe.sh")"
   TAURI_BUILD_ARGS+=(--config "$SIGN_CONF")
 fi
+if [ "$WITH_UPDATER" = 1 ]; then
+  # Also builds bundle/nsis-updater/*-setup.exe (same app, WebView2 left out —
+  # tills already have it) and signs it with TAURI_SIGNING_PRIVATE_KEY → .sig.
+  TAURI_BUILD_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
+fi
 (cd "$SRC" && cargo tauri build "${TAURI_BUILD_ARGS[@]}")
-WIN_EXE="$(ls -t "$SRC"/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe 2>/dev/null | head -1)"
+WIN_EXE="$(ls -t "$SRC"/target/x86_64-pc-windows-msvc/release/bundle/nsis/*_"$VERSION"_*-setup.exe 2>/dev/null | head -1)"
 [ -n "$WIN_EXE" ] && [ -f "$WIN_EXE" ] || die "Windows installer not produced"
 echo "  → $WIN_EXE"
 
@@ -221,6 +261,29 @@ if [ -n "${WINDOWS_SIGN_PFX_PATH:-}" ]; then
   fi
 else
   echo "  (unsigned — SmartScreen will prompt 'More info → Run anyway')"
+fi
+
+# ── Updater artifact + signature check ─────────────────────────────────────
+UPD_EXE=""
+UPD_SIG=""
+if [ "$WITH_UPDATER" = 1 ]; then
+  BUNDLE_DIR="$SRC/target/x86_64-pc-windows-msvc/release/bundle"
+  # Only nsis-updater/: with the offline WebView2 installer, Tauri builds a
+  # separate updater installer there. (The nsis/ one may be re-signed below,
+  # which would break its .sig.) `_<v>_` anchors the version: 0.0.2 ≠ 0.0.26.
+  UPD_EXE="$(ls -t "$BUNDLE_DIR"/nsis-updater/*_"$VERSION"_*-setup.exe 2>/dev/null | head -1)"
+  [ -n "$UPD_EXE" ] && [ -f "$UPD_EXE.sig" ] || die "updater artifact or its .sig not produced in $BUNDLE_DIR/nsis-updater"
+  UPD_SIG="$UPD_EXE.sig"
+  # The .sig is base64 of a minisign file; its trusted comment must name this
+  # version or every till rejects the update (requireSignedVersion).
+  python3 - "$UPD_SIG" "$VERSION" <<'PY2' || die "the update signature does not carry version $VERSION — upgrade tauri-cli to 2.12+"
+import base64, sys
+text = base64.b64decode(open(sys.argv[1]).read().strip()).decode()
+comment = next((l for l in text.splitlines() if l.startswith("trusted comment:")), "")
+fields = comment[len("trusted comment:"):].strip().split("\t")
+sys.exit(0 if ("version:" + sys.argv[2]) in fields else 1)
+PY2
+  echo "  updater: $(basename "$UPD_EXE") ($(du -h "$UPD_EXE" | cut -f1)), signature names v$VERSION"
 fi
 
 # ── 6. macOS installer (optional) ──────────────────────────────────────────
@@ -281,14 +344,38 @@ if [ -n "$MAC_DMG" ]; then
   echo "  normalized → $(basename "$MAC_NORM")"
   ASSETS+=("$MAC_NORM")
 fi
+if [ "$WITH_UPDATER" = 1 ]; then
+  [ -n "$GH_REPO" ] || die "can't detect GITHUB_REPO — latest.json needs the download URL"
+  UPD_NORM="$(dirname "$UPD_EXE")/kiosk-desktop-$VERSION-windows-x86_64-update.exe"
+  cp "$UPD_EXE" "$UPD_NORM"
+  LATEST_JSON="$(dirname "$UPD_EXE")/latest.json"
+  python3 - "$LATEST_JSON" "$VERSION" "$UPD_SIG" \
+    "https://github.com/$GH_REPO/releases/download/$RELEASE_TAG/$(basename "$UPD_NORM")" <<'PY2'
+import json, sys, datetime
+out, version, sig_path, url = sys.argv[1:5]
+manifest = {
+    "version": version,
+    "notes": f"Kiosk Desktop v{version}",
+    "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "platforms": {
+        "windows-x86_64": {"signature": open(sig_path).read().strip(), "url": url},
+    },
+}
+json.dump(manifest, open(out, "w"), indent=2)
+PY2
+  echo "  updater → $(basename "$UPD_NORM") + latest.json"
+  ASSETS+=("$UPD_NORM" "$LATEST_JSON")
+fi
 
 if [ "$DO_UPLOAD" = 0 ]; then
   echo ""
   echo "── --no-upload: built + staged, not published ──"
   echo "  Upload manually with:"
-  printf '    gh release create %s' "$RELEASE_TAG"
+  printf '    gh release create %s --draft' "$RELEASE_TAG"
+  [ "$PRERELEASE" = 1 ] && printf ' --prerelease'
   for a in "${ASSETS[@]}"; do printf ' "%s"' "$a"; done
   echo ""
+  echo "    gh release edit $RELEASE_TAG --draft=false   # publish once every asset is up"
   echo "  then republish:"
   if [ -n "$GH_REPO" ]; then
     echo "    (cd frontend && DESKTOP_DOWNLOAD_BASE_URL=https://github.com/$GH_REPO/releases/download/$RELEASE_TAG bun run pack:desktop-downloads)"
@@ -315,17 +402,44 @@ if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
   # The Microsoft Store downloads the installer from this release URL and
   # requires the file behind a submitted URL never to change. Replacing an
   # existing asset is therefore opt-in: bump the version instead.
+  # Updater assets are never replaced: a till may already be downloading the
+  # installer that latest.json's signature describes.
+  if [ "$WITH_UPDATER" = 1 ]; then
+    if [ "$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json isDraft -q .isDraft 2>/dev/null)" = "true" ]; then
+      die "a DRAFT $RELEASE_TAG exists (an earlier run stopped mid-upload; tills cannot see drafts). Delete it on GitHub, then run again."
+    fi
+    die "release $RELEASE_TAG already exists. Auto-update assets are never replaced — bump the version (RELEASE_VERSION=…)."
+  fi
   if [ "${ALLOW_REPLACE_RELEASE_ASSETS:-0}" != "1" ]; then
     die "release $RELEASE_TAG already exists. Its installer URL may already be submitted to the Microsoft Store, where the file must never change. Bump the version (RELEASE_VERSION=…), or set ALLOW_REPLACE_RELEASE_ASSETS=1 if this version was never submitted."
   fi
   gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --repo "$GH_REPO" --clobber
   echo "  release existed — uploaded ${#ASSETS[@]} asset(s)."
 else
-  gh release create "$RELEASE_TAG" "${ASSETS[@]}" --repo "$GH_REPO" \
-    --title "Kiosk Desktop v$VERSION" --notes "$NOTES"
-  echo "  release created."
+  # Draft first: a draft is invisible to releases/latest, so tills cannot
+  # fetch a latest.json whose installer is still uploading.
+  CREATE_ARGS=(--repo "$GH_REPO" --title "Kiosk Desktop v$VERSION" --notes "$NOTES" --draft)
+  [ "$PRERELEASE" = 1 ] && CREATE_ARGS+=(--prerelease)
+  gh release create "$RELEASE_TAG" "${ASSETS[@]}" "${CREATE_ARGS[@]}"
+  if [ "$PRERELEASE" = 1 ]; then
+    gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false
+    echo "  pre-release published (production tills do not see it)."
+  else
+    gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false --latest
+    echo "  release published."
+  fi
 fi
 RELEASE_URL="https://github.com/$GH_REPO/releases/download/$RELEASE_TAG"
+
+if [ "$PRERELEASE" = 1 ]; then
+  echo ""
+  echo "══ Pre-release v$VERSION published — the homepage manifest was NOT changed. ══"
+  echo "  Test it:  on a test till set KIOSK_UPDATE_ENDPOINT=$RELEASE_URL/latest.json"
+  echo "            then Settings → Desktop → Updates (docs/desktop/AUTO_UPDATE.md)."
+  echo "  Roll out: gh release edit $RELEASE_TAG --repo $GH_REPO --prerelease=false --latest"
+  echo "            then: (cd frontend && DESKTOP_DOWNLOAD_BASE_URL=$RELEASE_URL bun run pack:desktop-downloads)"
+  exit 0
+fi
 
 # ── Republish the download manifest (homepage button) ──────────────────────
 say "Republishing the site download manifest"

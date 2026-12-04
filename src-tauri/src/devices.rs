@@ -23,7 +23,7 @@ use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -384,6 +384,27 @@ fn handle_client(
         }
         // Settings → Desktop → "Open data folder". Opens APP_DATA in the OS file
         // manager (the JVM is headless, so it cannot do this itself).
+        // Open the desktop-licence payment page in the system browser (the
+        // WebView cannot). Only https links to that page are accepted: the
+        // bridge has no auth, so it must not become a general URL opener.
+        ("POST", "/open-url") | ("POST", "/open-url/") => {
+            // Only our own JVM knows this per-launch secret, so a web page in
+            // any browser on this PC cannot drive the route (no CORS needed).
+            if header_ci(&headers, "x-kiosk-bridge-token").as_deref() != Some(bridge_token()) {
+                return write_response(&mut stream, 403, "forbidden");
+            }
+            let url = String::from_utf8_lossy(&body).trim().to_string();
+            if !is_allowed_open_url(&url) {
+                return write_response(&mut stream, 400, "url not allowed");
+            }
+            match open_url_in_browser(&url) {
+                Ok(()) => write_json_response(&mut stream, 200, r#"{"opened":true}"#),
+                Err(e) => {
+                    log::warn!("open url failed: {e}");
+                    write_json_response(&mut stream, 500, r#"{"opened":false}"#)
+                }
+            }
+        }
         ("POST", "/open-data-folder") | ("POST", "/open-data-folder/") => {
             match open_in_file_manager(app_data) {
                 Ok(()) => write_json_response(&mut stream, 200, r#"{"opened":true}"#),
@@ -397,8 +418,74 @@ fn handle_client(
                 }
             }
         }
+        // Settings → Desktop → "Updates" (updater.rs). Token-only, like
+        // /open-url: installing restarts the till, so no web page may reach it.
+        (_, p) if p == "/update" || p.starts_with("/update/") => {
+            if header_ci(&headers, "x-kiosk-bridge-token").as_deref() != Some(bridge_token()) {
+                return write_response(&mut stream, 403, "forbidden");
+            }
+            let (status, json) = crate::updater::handle_bridge(&method, p.trim_end_matches('/'));
+            write_json_response(&mut stream, status, &json)
+        }
         _ => write_response(&mut stream, 404, "not found"),
     }
+}
+
+/// Per-launch secret shared with the JVM (`APP_DESKTOP_BRIDGE_TOKEN`), required
+/// by routes that must not be reachable from web pages (`/open-url`).
+pub fn bridge_token() -> &'static str {
+    static TOKEN: OnceLock<String> = OnceLock::new();
+    TOKEN.get_or_init(|| {
+        use rand::Rng;
+        let bytes: [u8; 24] = rand::thread_rng().gen();
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    })
+}
+
+/// https only, a `/desktop-licence/pay` page, no characters a shell or the
+/// Windows URL handler could misread, no `user@host` trick, bounded length.
+fn is_allowed_open_url(url: &str) -> bool {
+    if url.len() > 2048 || !url.starts_with("https://") {
+        return false;
+    }
+    if url.chars().any(|c| c.is_whitespace() || c.is_control() || "\"'<>`^{}|\\@".contains(c)) {
+        return false;
+    }
+    let rest = &url["https://".len()..];
+    match rest.find('/') {
+        Some(slash) => rest[slash..].starts_with("/desktop-licence/pay"),
+        None => false,
+    }
+}
+
+/// Open an https URL in the default browser. Detached, like the folder opener.
+fn open_url_in_browser(url: &str) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = Command::new("open");
+        c.arg(url);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        // rundll32 hands the URL to the default browser without a shell, so
+        // `&` and `?` in the link are not interpreted.
+        let mut c = Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler").arg(url);
+        c
+    };
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let mut cmd = {
+        let mut c = Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd.spawn().map(|_| ())
 }
 
 /// Open `path` in the OS file manager. Detaches so a long-lived opener never
@@ -1144,5 +1231,22 @@ mod drawer_status_tests {
         assert!(!valid_printer_host(""));
         assert!(!valid_printer_host("192.168.1.20/raw"));
         assert!(!valid_printer_host("bad host"));
+    }
+}
+
+#[cfg(test)]
+mod open_url_tests {
+    use super::is_allowed_open_url;
+
+    #[test]
+    fn allows_the_pay_page_only() {
+        assert!(is_allowed_open_url("https://palmart.co.ke/desktop-licence/pay#t=abc_-123"));
+        assert!(!is_allowed_open_url("http://palmart.co.ke/desktop-licence/pay#t=x"));
+        assert!(!is_allowed_open_url("https://palmart.co.ke/login"));
+        assert!(!is_allowed_open_url("https://palmart.co.ke"));
+        assert!(!is_allowed_open_url("https://kiosk.ke@evil.com/desktop-licence/pay"));
+        assert!(!is_allowed_open_url("https://a.ke/desktop-licence/pay\" --x"));
+        assert!(!is_allowed_open_url("https://a.ke/desktop-licence/pay x"));
+        assert!(!is_allowed_open_url("file:///C:/Windows/desktop-licence/pay"));
     }
 }

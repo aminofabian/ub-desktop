@@ -110,6 +110,15 @@ pub fn start(cfg: &BackendConfig) -> io::Result<ChildProcess> {
         .env("APP_DESKTOP_DB_PORT", cfg.mariadb_port.to_string())
         .env("APP_DESKTOP_DB_USER", &cfg.mariadb_user)
         .env("APP_DESKTOP_DB_PASSWORD", &cfg.mariadb_password)
+        // Where the bundled mariadb-dump / mariadb live. DesktopBackupService
+        // needs them for backups (and reset, which backs up first); on Windows
+        // the bundle's bin dir is not on PATH.
+        .env(
+            "APP_MARIADB_BIN_DIR",
+            crate::bundle::resolve_mariadb_bin_dir(),
+        )
+        // Secret for bridge routes web pages must not reach (`/open-url`).
+        .env("APP_DESKTOP_BRIDGE_TOKEN", crate::devices::bridge_token())
         .env("APP_JWT_SECRET", &cfg.jwt_secret)
         .env("APP_PAYMENTS_ENCRYPTION_KEY", &cfg.payment_encryption_key)
         // Drop stdio so the shell stays quiet; redirect to the log file

@@ -32,6 +32,7 @@ mod bundle;
 mod devices;
 mod mariadb;
 mod supervisor;
+mod updater;
 
 use supervisor::{ChildProcess, Supervisor};
 
@@ -84,8 +85,10 @@ pub fn run() {
     let supervisor_for_boot = Arc::clone(&supervisor);
     let state_for_boot = Arc::clone(&state);
     let supervisor_for_event = Arc::clone(&supervisor);
+    #[cfg(windows)]
+    let (state_for_updater, supervisor_for_updater) = (Arc::clone(&state), Arc::clone(&supervisor));
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // Second launch → focus the running instance instead of double-booting.
         // The log line matters: the second process logs "Kiosk Desktop starting"
         // before reaching this plugin (see init_logging above), so without it the
@@ -98,7 +101,13 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_focus();
             }
-        }))
+        }));
+    // In-app auto-update for the kiosk.ke download build (see updater.rs).
+    // Windows only; its config (pubkey, endpoint) lives in tauri.windows.conf.json.
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
+    builder
         .manage(Arc::clone(&state))
         .setup(move |app| {
             // Main window starts on the offline splash page (`desktop/dist/`);
@@ -126,12 +135,22 @@ pub fn run() {
             std::thread::spawn(move || {
                 supervise(supervisor_for_boot, state_for_boot, handle, splash_url)
             });
+            #[cfg(windows)]
+            updater::init(app.handle(), state_for_updater, supervisor_for_updater);
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(move |app_handle, event| {
-            if let RunEvent::ExitRequested { .. } = event {
+            if let RunEvent::ExitRequested { api, .. } = event {
+                // An update install is stopping the till on another thread
+                // and will exit the process itself once the installer runs;
+                // quitting now would orphan half-stopped java/mariadbd.
+                if updater::install_in_progress() {
+                    log::info!("Window closed during an update install — waiting for it to finish.");
+                    api.prevent_exit();
+                    return;
+                }
                 let state = app_handle.state::<Arc<AppState>>();
                 state.abort.store(true, Ordering::SeqCst);
                 shutdown_children(state.inner(), &supervisor_for_event);
@@ -288,7 +307,7 @@ fn health_ok(port: u16) -> bool {
 
 /// Wait for the backend + MariaDB ports to be released after a shutdown so the
 /// next boot's pre-flight check doesn't trip on a lingering socket.
-fn wait_for_ports_free(supervisor: &Supervisor) {
+pub(crate) fn wait_for_ports_free(supervisor: &Supervisor) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let backend_busy = port_is_open("127.0.0.1", supervisor.backend_port());
@@ -343,6 +362,11 @@ fn boot_stack(
     splash_url: Option<&Url>,
 ) -> BootOutcome {
     let boot = (|| -> Result<(), BootError> {
+        // A restart can be queued just as the app exits or an update starts
+        // stopping the till; never start new children after that.
+        if aborted(&state) {
+            return Err(BootError::cancelled());
+        }
         // Fail fast instead of the 90-second death march: if the backend port
         // is already answering, a previous/stray instance is alive and holds
         // the ports. Booting MariaDB + another JVM then just cascades (second
@@ -480,7 +504,7 @@ impl BootError {
     }
 }
 
-fn shutdown_children(state: &Arc<AppState>, supervisor: &Supervisor) {
+pub(crate) fn shutdown_children(state: &Arc<AppState>, supervisor: &Supervisor) {
     log::info!("ExitRequested — shutting down children.");
     if let Some(backend) = state.backend.lock().unwrap().take() {
         backend::shutdown(&backend, supervisor.backend_port());
@@ -504,7 +528,7 @@ fn fatal(msg: &str) -> ! {
 /// Native error dialog (Windows only). Called before the Tauri app is built,
 /// so tauri-plugin-dialog can't help here — plain MessageBoxW is enough.
 #[cfg(windows)]
-fn show_error_dialog(title: &str, message: &str) {
+pub(crate) fn show_error_dialog(title: &str, message: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         MessageBoxW, MB_ICONERROR, MB_OK,
     };
