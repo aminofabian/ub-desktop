@@ -135,12 +135,14 @@ impl Supervisor {
         &self,
         backend_state: &std::sync::Mutex<Option<ChildProcess>>,
         abort: &AtomicBool,
+        on_progress: &dyn Fn(&str),
     ) -> io::Result<()> {
         backend::wait_healthy(
             self.backend.port,
             &self.app_data,
             backend_state,
             abort,
+            on_progress,
         )
     }
 }

@@ -3,202 +3,1019 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Kiosk</title>
+    <meta name="color-scheme" content="light" />
+    <title>Kiosk — opening the shop</title>
     <style>
-      :root {
-        --bg: #080808;
-        --gold: #28a745;
-        --text: #f0ede6;
-        --muted: #8a8278;
-        --danger: #ff6b70;
+      @font-face {
+        font-family: "Cormorant Garamond";
+        src: url("fonts/cormorant-garamond-latin-400-normal.woff2") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: swap;
       }
+      @font-face {
+        font-family: "Cormorant Garamond";
+        src: url("fonts/cormorant-garamond-latin-400-italic.woff2") format("woff2");
+        font-weight: 400;
+        font-style: italic;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Manrope";
+        src: url("fonts/manrope-latin-400-normal.woff2") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Manrope";
+        src: url("fonts/manrope-latin-600-normal.woff2") format("woff2");
+        font-weight: 600;
+        font-style: normal;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Geist Mono";
+        src: url("fonts/geist-mono-latin-400-normal.woff2") format("woff2");
+        font-weight: 400;
+        font-style: normal;
+        font-display: swap;
+      }
+
+      :root {
+        --paper: #f4f1ea;
+        --paper-raised: #fcfaf5;
+        --ink: #121a16;
+        --muted: #556159;
+        --faint: #626d66;
+        --forest: #1d4b3b;
+        --forest-deep: #163b2e;
+        --terracotta: #a55237;
+        --rule: rgba(18, 26, 22, 0.1);
+        --rule-strong: rgba(18, 26, 22, 0.16);
+        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+        --sans: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, sans-serif;
+        --serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+        --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
+          monospace;
+      }
+
       * {
         box-sizing: border-box;
-        margin: 0;
-        padding: 0;
       }
+
       html,
       body {
-        height: 100%;
+        min-height: 100%;
       }
+
       body {
-        background: radial-gradient(1200px 600px at 50% -10%, #101310 0%, var(--bg) 55%);
-        color: var(--text);
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: var(--sans);
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
+
+      /* The same paper grain the shop surfaces use. */
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: 5;
+        pointer-events: none;
+        background-image: url("textures/paper-grain.png");
+        background-size: 180px 180px;
+        opacity: 0.055;
+        mix-blend-mode: multiply;
+      }
+
+      .page {
+        position: relative;
+        min-height: 100vh;
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        overflow: hidden;
+        background:
+          radial-gradient(
+            1100px 600px at 50% -12%,
+            rgba(255, 253, 247, 0.92) 0%,
+            rgba(255, 253, 247, 0) 66%
+          ),
+          radial-gradient(
+            900px 540px at 100% 112%,
+            rgba(29, 75, 59, 0.06) 0%,
+            rgba(29, 75, 59, 0) 60%
+          ),
+          var(--paper);
+      }
+
+      .topbar {
         display: flex;
         align-items: center;
-        justify-content: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 20px clamp(22px, 4vw, 54px);
+        border-bottom: 1px solid var(--rule);
       }
-      .wrap {
-        text-align: center;
-        max-width: 560px;
-        padding: 24px;
-      }
-      .logo {
-        width: 56px;
-        height: 56px;
-        margin: 0 auto 18px;
+
+      .brand {
         display: inline-flex;
         align-items: center;
+        gap: 13px;
+      }
+
+      .brand-mark {
+        width: 30px;
+        height: 30px;
+        flex: none;
+        color: var(--forest);
+      }
+
+      .brand-name {
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+      }
+
+      .topbar-note {
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+
+      .main {
+        display: flex;
+        align-items: center;
         justify-content: center;
-        border: 1px solid rgba(40, 167, 69, 0.35);
-        border-radius: 14px;
-        background: rgba(40, 167, 69, 0.08);
+        padding: clamp(26px, 5vw, 56px) clamp(22px, 4vw, 54px);
       }
+
+      .boot {
+        width: min(820px, 100%);
+        text-align: center;
+      }
+
+      .intro {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+
       h1 {
-        font-size: 22px;
-        font-weight: 650;
-        letter-spacing: -0.01em;
+        margin: 0;
+        font-family: var(--serif);
+        font-size: clamp(3.1rem, 7vw, 5.7rem);
+        font-weight: 400;
+        line-height: 0.94;
+        letter-spacing: -0.032em;
+        text-wrap: balance;
       }
-      p.sub {
+
+      h1 em {
+        font-style: italic;
+        font-weight: 400;
+        color: var(--forest);
+      }
+
+      .lede {
+        min-height: 1.65em;
+        max-width: 42ch;
+        margin: 1.3rem auto 0;
+        font-size: clamp(15px, 1.45vw, 17px);
+        line-height: 1.65;
         color: var(--muted);
-        font-size: 14px;
-        line-height: 1.6;
-        margin-top: 8px;
+        text-wrap: balance;
       }
-      .spinner {
-        width: 26px;
-        height: 26px;
-        margin: 26px auto 0;
-        border: 2px solid rgba(240, 237, 230, 0.15);
-        border-top-color: var(--gold);
-        border-radius: 50%;
-        animation: spin 0.9s linear infinite;
-      }
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
-      }
-      .hidden {
-        display: none;
-      }
-      .error {
-        display: none;
-        margin-top: 24px;
+
+      .meter {
+        width: min(760px, 100%);
+        margin: clamp(2rem, 4vw, 3rem) auto 0;
         text-align: left;
-        border: 1px solid rgba(229, 72, 77, 0.35);
-        background: rgba(229, 72, 77, 0.07);
-        border-radius: 12px;
-        padding: 16px 18px;
       }
-      .error h2 {
-        color: var(--danger);
-        font-size: 15px;
-        margin-bottom: 8px;
+
+      .meter-head {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 11px;
       }
-      .error pre {
+
+      .stage-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        min-width: 0;
+        font-family: var(--mono);
+        font-size: 11px;
+        font-weight: 400;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--forest);
+      }
+
+      .live-dot {
+        position: relative;
+        width: 7px;
+        height: 7px;
+        flex: none;
+        border-radius: 50%;
+        background: var(--terracotta);
+      }
+
+      .live-dot::after {
+        content: "";
+        position: absolute;
+        inset: -4px;
+        border-radius: 50%;
+        border: 1px solid rgba(165, 82, 55, 0.5);
+        animation: live-ping 2.2s var(--ease-out) infinite;
+      }
+
+      .clock {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 10px;
+        flex: none;
+      }
+
+      .clock-label {
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+
+      .clock-time {
+        font-family: var(--mono);
+        font-size: clamp(24px, 2.5vw, 32px);
+        line-height: 0.9;
+        letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums;
+        color: var(--ink);
+      }
+
+      .bar {
+        position: relative;
+        height: clamp(46px, 5.2vw, 64px);
+        overflow: hidden;
+        border: 1px solid var(--rule-strong);
+        border-radius: 2px;
+        background: var(--paper-raised);
+        box-shadow: inset 0 1px 2px rgba(18, 26, 22, 0.06);
+      }
+
+      .bar-fill {
+        position: absolute;
+        inset: 0;
+        transform-origin: 0 50%;
+        transform: scaleX(0.04);
+        border-radius: 1px;
+        background: linear-gradient(90deg, var(--forest) 0%, var(--forest) 88%, #2d6a53 100%);
+        transition: transform 1.2s var(--ease-out);
+        will-change: transform;
+      }
+
+      .bar-ticks {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0.45;
+        mix-blend-mode: multiply;
+        background-image: repeating-linear-gradient(
+          to right,
+          transparent 0,
+          transparent calc(10% - 1px),
+          rgba(18, 26, 22, 0.13) calc(10% - 1px),
+          rgba(18, 26, 22, 0.13) 10%
+        );
+      }
+
+      .meter-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-top: 12px;
+      }
+
+      .stations {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px clamp(16px, 2.2vw, 26px);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .stations li {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 11.5px;
+        font-weight: 400;
+        line-height: 1;
+        color: var(--faint);
+        transition: color 180ms ease-out;
+      }
+
+      .station-dot {
+        width: 7px;
+        height: 7px;
+        flex: none;
+        border: 1px solid currentColor;
+        border-radius: 50%;
+        background: transparent;
+        transition:
+          background-color 180ms ease-out,
+          border-color 180ms ease-out;
+      }
+
+      .stations li.is-active {
+        color: var(--forest);
+        font-weight: 600;
+      }
+
+      .stations li.is-active .station-dot {
+        border-color: var(--forest);
+        background: var(--forest);
+      }
+
+      .stations li.is-done {
+        color: var(--ink);
+      }
+
+      .stations li.is-done .station-dot {
+        border-color: var(--forest);
+        background: var(--forest);
+      }
+
+      .percent {
+        flex: none;
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        font-variant-numeric: tabular-nums;
+        color: var(--faint);
+      }
+
+      .note {
+        max-width: 48ch;
+        margin: clamp(1.8rem, 3vw, 2.7rem) auto 0;
+        font-family: var(--serif);
+        font-size: clamp(18px, 1.8vw, 22px);
+        font-style: italic;
+        line-height: 1.4;
+        color: var(--muted);
+        text-wrap: balance;
+      }
+
+      .restart-note {
+        max-width: 44ch;
+        margin: 14px auto 0;
+        font-size: 12.5px;
+        line-height: 1.55;
+        color: var(--faint);
+      }
+
+      .foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px clamp(22px, 4vw, 54px);
+        border-top: 1px solid var(--rule);
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+
+      .foot span:last-child {
+        text-align: right;
+      }
+
+      .error-card {
+        width: min(720px, 100%);
+        padding: clamp(22px, 3vw, 32px);
+        border: 1px solid var(--rule-strong);
+        border-radius: 2px;
+        background: var(--paper-raised);
+        text-align: left;
+      }
+
+      .error-card h2 {
+        margin: 0 0 14px;
+        font-family: var(--serif);
+        font-size: clamp(2rem, 3.6vw, 2.8rem);
+        font-weight: 400;
+        line-height: 1.05;
+        letter-spacing: -0.02em;
+      }
+
+      .error-card pre {
+        max-height: 40vh;
+        overflow: auto;
+        margin: 0;
+        padding: 14px;
+        border: 1px solid var(--rule);
+        border-radius: 2px;
+        background: rgba(18, 26, 22, 0.035);
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.6;
         white-space: pre-wrap;
         word-break: break-word;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 12px;
-        line-height: 1.55;
       }
-      .error p.hint {
-        margin-top: 12px;
+
+      .error-hint {
+        margin: 14px 0 0;
         font-size: 12.5px;
+        line-height: 1.6;
         color: var(--muted);
-        line-height: 1.55;
       }
+
       .actions {
-        display: none;
-        margin-top: 20px;
-        gap: 10px;
-        justify-content: center;
-      }
-      .actions.visible {
         display: flex;
+        justify-content: flex-start;
+        margin-top: 18px;
       }
+
       button {
+        padding: 10px 16px;
+        border: 1px solid var(--forest);
+        border-radius: 2px;
+        background: var(--forest);
+        color: var(--paper);
         font: inherit;
-        font-size: 13px;
-        color: var(--text);
-        background: rgba(255, 255, 255, 0.06);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        border-radius: 9px;
-        padding: 9px 16px;
+        font-size: 12.5px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
         cursor: pointer;
+        transition:
+          background-color 180ms ease-out,
+          transform 140ms var(--ease-out);
       }
+
       button:hover {
-        background: rgba(255, 255, 255, 0.1);
+        background: var(--forest-deep);
+        border-color: var(--forest-deep);
+      }
+
+      button:active {
+        transform: translateY(1px);
+      }
+
+      button:focus-visible {
+        outline: 2px solid var(--forest);
+        outline-offset: 3px;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      body[data-state="error"] .boot {
+        display: none;
+      }
+
+      body[data-state="error"] .note,
+      body[data-state="error"] .restart-note {
+        display: none;
+      }
+
+      /* First-time entrance: the page settles in once, then the meter holds. */
+      .boot > * {
+        animation: rise 520ms var(--ease-out) both;
+      }
+
+      .boot > .intro {
+        animation-delay: 40ms;
+      }
+
+      .boot > .meter {
+        animation-delay: 100ms;
+      }
+
+      .boot > .note {
+        animation-delay: 160ms;
+      }
+
+      .text-in {
+        animation: text-in 240ms var(--ease-out) both;
+      }
+
+      .is-ready .bar-fill {
+        transition-duration: 450ms;
+      }
+
+      .is-ready .live-dot::after {
+        animation: none;
+        opacity: 0;
+      }
+
+      .is-ready .live-dot {
+        background: var(--forest);
+      }
+
+      @keyframes live-ping {
+        0% {
+          transform: scale(0.55);
+          opacity: 0.85;
+        }
+        70%,
+        100% {
+          transform: scale(2.5);
+          opacity: 0;
+        }
+      }
+
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      @keyframes text-in {
+        from {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      @media (max-width: 560px) {
+        .topbar-note {
+          display: none;
+        }
+
+        .meter-head {
+          align-items: center;
+        }
+
+        .clock-label {
+          display: none;
+        }
+
+        .foot {
+          justify-content: center;
+        }
+
+        .foot span:last-child {
+          display: none;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .boot > *,
+        .text-in {
+          animation: none !important;
+        }
+
+        .bar-fill {
+          transition-duration: 240ms;
+        }
+
+        .live-dot::after {
+          animation: none;
+          opacity: 0;
+        }
       }
     </style>
   </head>
   <body>
-    <div class="wrap">
-      <div class="logo" aria-hidden="true">
-        <svg
-          viewBox="0 0 24 24"
-          width="28"
-          height="28"
-          fill="none"
-          stroke="#28A745"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path d="M4 4h16v6H4z" />
-          <path d="M4 14h16v6H4z" />
-          <path d="M7 7h.01" />
-          <path d="M7 17h.01" />
-          <path d="M10 7h4" />
-          <path d="M10 17h4" />
-        </svg>
-      </div>
+    <div class="page">
+      <header class="topbar">
+        <div class="brand">
+          <svg
+            class="brand-mark"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 4h16v6H4z" />
+            <path d="M4 14h16v6H4z" />
+            <path d="M7 7h.01" />
+            <path d="M7 17h.01" />
+            <path d="M10 7h4" />
+            <path d="M10 17h4" />
+          </svg>
+          <span class="brand-name">Kiosk</span>
+        </div>
+        <span class="topbar-note">Desktop</span>
+      </header>
 
-      <h1>Kiosk</h1>
-      <p class="sub" id="subtitle">
-        Starting your till&hellip;<br />First launch can take a minute while the
-        offline database is set up.
-      </p>
-      <div class="spinner" id="spinner"></div>
+      <main class="main">
+        <section class="boot" id="boot" aria-labelledby="boot-title">
+          <div class="intro">
+            <h1 id="boot-title">Opening the <em>shop</em></h1>
+            <p class="lede" id="stage-line" role="status" aria-live="polite">
+              Waking the shop…
+            </p>
+          </div>
 
-      <div class="error" id="error" role="alert">
-        <h2>Kiosk couldn&rsquo;t start</h2>
-        <pre id="errorMsg"></pre>
-        <p class="hint">
-          Close this window, then try again. If the problem persists, make sure
-          no other program is using ports 5050, 33306, or 19500, and check the
-          log file listed above for details.
-        </p>
-      </div>
+          <section class="meter" id="meter" aria-label="Shop startup progress">
+            <div class="meter-head">
+              <span class="stage-chip">
+                <span class="live-dot" aria-hidden="true"></span>
+                <span id="stage-label">Waking</span>
+              </span>
+              <span class="clock">
+                <span class="clock-label">elapsed</span>
+                <span class="clock-time" id="elapsed">0:00</span>
+              </span>
+            </div>
 
-      <div class="actions" id="actions">
-        <button id="quit" type="button">Quit Kiosk</button>
-      </div>
+            <div
+              class="bar"
+              id="bar"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="4"
+              aria-valuetext="4 percent, waking the shop"
+            >
+              <div class="bar-fill" id="fill"></div>
+              <div class="bar-ticks" aria-hidden="true"></div>
+            </div>
+
+            <div class="meter-foot">
+              <ol class="stations" id="stations" aria-label="Startup stages">
+                <li data-stage="backroom">
+                  <span class="station-dot" aria-hidden="true"></span>
+                  <span>Back room</span>
+                </li>
+                <li data-stage="shelves">
+                  <span class="station-dot" aria-hidden="true"></span>
+                  <span>Shelves</span>
+                </li>
+                <li data-stage="counter">
+                  <span class="station-dot" aria-hidden="true"></span>
+                  <span>Counter</span>
+                </li>
+              </ol>
+              <span class="percent" id="percent" aria-hidden="true">4%</span>
+            </div>
+          </section>
+
+          <p class="restart-note" id="restart-note" hidden></p>
+          <p class="note" id="note">
+            First launch is the slowest. After this, the till opens in seconds.
+          </p>
+        </section>
+
+        <section class="error-card" id="error" role="alert" hidden>
+          <h2>Kiosk couldn&rsquo;t start</h2>
+          <pre id="error-msg"></pre>
+          <p class="error-hint">
+            Close this window, then try again. If it keeps happening, make sure no
+            other program is using ports 5050, 33306 or 19500, and check the log
+            file above.
+          </p>
+          <div class="actions">
+            <button id="quit" type="button">Quit Kiosk</button>
+          </div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <span>Your shop stays on this PC.</span>
+        <span>Kiosk Desktop</span>
+      </footer>
     </div>
 
     <script>
-      // The Rust shell drives this page with query params:
-      //   ?error=…      MariaDB/backend failed to start, or the backend kept
-      //                 stopping through every auto-restart attempt.
-      //   ?restarting=x  The post-boot watchdog detected the backend stopped
-      //                 and is restarting the stack (attempt x), or the user
-      //                 asked for a restart from Settings (x = "manual").
-      // Everything renders in-page so failures are visible on every platform
-      // without a blank window or any IPC.
       (function () {
         var params = new URLSearchParams(window.location.search);
-        var err = params.get("error");
+        var error = params.get("error");
         var restarting = params.get("restarting");
-        if (err) {
-          document.getElementById("spinner").classList.add("hidden");
-          document.getElementById("error").style.display = "block";
-          document.getElementById("errorMsg").textContent = err;
-          document.getElementById("actions").classList.add("visible");
+        var reduceMotion = window.matchMedia(
+          "(prefers-reduced-motion: reduce)",
+        ).matches;
+
+        var boot = document.getElementById("boot");
+        var errorCard = document.getElementById("error");
+        var errorMsg = document.getElementById("error-msg");
+        var titleEl = document.getElementById("boot-title");
+        var stageLine = document.getElementById("stage-line");
+        var stageLabel = document.getElementById("stage-label");
+        var bar = document.getElementById("bar");
+        var fill = document.getElementById("fill");
+        var elapsedEl = document.getElementById("elapsed");
+        var percentEl = document.getElementById("percent");
+        var noteEl = document.getElementById("note");
+        var restartNote = document.getElementById("restart-note");
+        var stationEls = Array.prototype.slice.call(
+          document.querySelectorAll("#stations li"),
+        );
+
+        var quit = document.getElementById("quit");
+        if (quit) {
+          quit.addEventListener("click", function () {
+            window.close();
+          });
+        }
+
+        // ?error=… wins: the shell has already failed the boot.
+        if (error) {
+          document.body.setAttribute("data-state", "error");
+          errorMsg.textContent = error;
+          errorCard.hidden = false;
+          boot.hidden = true;
           document.title = "Kiosk — couldn't start";
-        } else if (restarting) {
-          var detail =
+          return;
+        }
+
+        // The till refreshes its own shop link. The stage names come from the
+        // Rust shell (window.__kioskBoot) as the real boot moves forward; if an
+        // older shell never calls it, the fallback timeline keeps the wait alive
+        // without ever claiming the shop is ready.
+        var STAGES = {
+          wake: {
+            label: "Waking",
+            line: "Waking the shop…",
+            floor: 4,
+            ceil: 12,
+            tau: 18,
+            done: -1,
+            active: -1,
+          },
+          backroom: {
+            label: "Back room",
+            line: "Opening the back room…",
+            floor: 14,
+            ceil: 36,
+            tau: 34,
+            done: -1,
+            active: 0,
+          },
+          database: {
+            label: "Back room",
+            line: "The back room is open. Starting the till…",
+            floor: 40,
+            ceil: 55,
+            tau: 22,
+            done: 0,
+            active: -1,
+          },
+          shelves: {
+            label: "Shelves",
+            line: "Unpacking the shelves…",
+            floor: 58,
+            ceil: 86,
+            tau: 58,
+            done: 0,
+            active: 1,
+          },
+          counter: {
+            label: "Counter",
+            line: "Setting the counter…",
+            floor: 88,
+            ceil: 98,
+            tau: 42,
+            done: 1,
+            active: 2,
+          },
+          ready: {
+            label: "Open",
+            line: "Open for business.",
+            floor: 100,
+            ceil: 100,
+            tau: 1,
+            done: 3,
+            active: -1,
+          },
+        };
+
+        var AUTO = [
+          { at: 0, stage: "wake" },
+          { at: 4000, stage: "backroom" },
+          { at: 18000, stage: "database" },
+          { at: 32000, stage: "shelves" },
+          { at: 75000, stage: "counter" },
+        ];
+
+        var NOTES = [
+          {
+            at: 0,
+            text: "First launch is the slowest. After this, the till opens in seconds.",
+          },
+          { at: 45000, text: "Nothing is lost while the shop opens." },
+          {
+            at: 90000,
+            text: "Your shop keeps its own back room on this PC.",
+          },
+          {
+            at: 150000,
+            text: "Still going. Some launches take a little longer than others.",
+          },
+          { at: 210000, text: "Thanks for waiting. The kettle is on." },
+        ];
+        if (restarting) {
+          NOTES = [
+            {
+              at: 0,
+              text: "Your counter will be right where you left it.",
+            },
+            {
+              at: 45000,
+              text: "Still going. Some launches take a little longer than others.",
+            },
+            {
+              at: 105000,
+              text: "Thank you for waiting. The till is nearly back.",
+            },
+          ];
+        }
+
+        var startedAt = Date.now();
+        noteEl.textContent = NOTES[0].text;
+        var stage = "wake";
+        var stageFloor = STAGES.wake.floor;
+        var ceiling = STAGES.wake.ceil;
+        var stageEnteredAt = startedAt;
+        var external = false;
+        var autoIndex = 0;
+        var noteIndex = 0;
+        var lastPainted = 0;
+        var lastRounded = -1;
+        var running = true;
+
+        function flash(el) {
+          if (reduceMotion) return;
+          el.classList.remove("text-in");
+          // Restart the entrance animation without forcing a layout read.
+          void el.offsetWidth;
+          el.classList.add("text-in");
+        }
+
+        function updateStations(doneIndex, activeIndex) {
+          stationEls.forEach(function (el, index) {
+            el.classList.toggle("is-done", index <= doneIndex);
+            el.classList.toggle(
+              "is-active",
+              index === activeIndex && index > doneIndex,
+            );
+          });
+        }
+
+        function applyStage(name, percent) {
+          var info = STAGES[name];
+          if (!info) return;
+          var changed = name !== stage;
+          stage = name;
+
+          var sent = typeof percent === "number" ? percent : info.floor;
+          stageFloor = Math.max(stageFloor, info.floor, sent);
+          ceiling =
+            name === "ready"
+              ? 100
+              : Math.max(info.ceil, stageFloor + 1);
+          stageEnteredAt = Date.now();
+
+          if (changed) {
+            stageLabel.textContent = info.label;
+            stageLine.textContent = info.line;
+            flash(stageLabel);
+            flash(stageLine);
+            updateStations(info.done, info.active);
+          }
+
+          if (name === "ready") {
+            document.documentElement.classList.add("is-ready");
+            noteEl.textContent = restarting ? "Welcome back." : "Welcome in.";
+            flash(noteEl);
+          }
+
+          paint(true);
+        }
+
+        function progressNow() {
+          if (stage === "ready") return 100;
+          var info = STAGES[stage];
+          var elapsed = Math.max(0, Date.now() - stageEnteredAt);
+          var span = Math.max(0, ceiling - stageFloor);
+          var eased = 1 - Math.exp(-elapsed / (info.tau * 1000));
+          return Math.min(ceiling, stageFloor + span * eased);
+        }
+
+        function paint(force) {
+          var value = Math.min(100, Math.max(0, progressNow()));
+          if (!force && Math.abs(value - lastPainted) < 0.05) return;
+          lastPainted = value;
+          fill.style.transform = "scaleX(" + (value / 100).toFixed(4) + ")";
+
+          var rounded = Math.round(value);
+          if (rounded !== lastRounded) {
+            lastRounded = rounded;
+            percentEl.textContent = rounded + "%";
+            bar.setAttribute("aria-valuenow", String(rounded));
+            bar.setAttribute(
+              "aria-valuetext",
+              rounded + " percent, " + STAGES[stage].line.replace(/…$/, ""),
+            );
+          }
+        }
+
+        function advanceAuto(now) {
+          if (external) return;
+          var elapsed = now - startedAt;
+          var next = AUTO[autoIndex + 1];
+          if (next && elapsed >= next.at) {
+            autoIndex += 1;
+            applyStage(next.stage, null);
+          }
+        }
+
+        function updateNote(elapsed) {
+          if (stage === "ready") return;
+          var next = NOTES[noteIndex + 1];
+          if (next && elapsed >= next.at) {
+            noteIndex += 1;
+            noteEl.textContent = next.text;
+            flash(noteEl);
+          }
+        }
+
+        function pad(value) {
+          return value < 10 ? "0" + value : String(value);
+        }
+
+        function formatTime(ms) {
+          var total = Math.max(0, Math.floor(ms / 1000));
+          var hours = Math.floor(total / 3600);
+          var minutes = Math.floor((total % 3600) / 60);
+          var seconds = total % 60;
+          if (hours > 0) {
+            return hours + ":" + pad(minutes) + ":" + pad(seconds);
+          }
+          return minutes + ":" + pad(seconds);
+        }
+
+        function tick() {
+          if (!running) return;
+          var now = Date.now();
+          var elapsed = now - startedAt;
+          var timeText = formatTime(elapsed);
+          if (elapsedEl.textContent !== timeText) {
+            elapsedEl.textContent = timeText;
+          }
+
+          if (!external) advanceAuto(now);
+          updateNote(elapsed);
+          paint(false);
+          window.setTimeout(tick, 250);
+        }
+
+        // Stage updates from Rust while the real boot moves forward.
+        window.__kioskBoot = function (payload) {
+          external = true;
+          if (!payload || !payload.stage || !STAGES[payload.stage]) return;
+          applyStage(payload.stage, payload.percent);
+        };
+
+        if (restarting) {
+          titleEl.innerHTML = "Reopening the <em>shop</em>";
+          restartNote.hidden = false;
+          restartNote.textContent =
             restarting === "manual"
-              ? "Your data is safe &mdash; this takes a few seconds."
+              ? "Your data is safe — this takes a few seconds."
               : "Attempt " + restarting + ". This usually takes a moment.";
-          document.getElementById("subtitle").innerHTML =
-            "The till backend is restarting&hellip;<br />" + detail;
           document.title = "Kiosk — restarting";
         }
-        document.getElementById("quit").addEventListener("click", function () {
-          window.close();
-        });
+
+        applyStage("wake", 4);
+
+        // A restart starts with a different opening line until the shell
+        // reports the first real stage.
+        if (restarting) {
+          stageLabel.textContent = "Restarting";
+          stageLine.textContent = "Restarting the till…";
+        }
+
+        tick();
       })();
     </script>
   </body>

@@ -31,9 +31,16 @@ mkdir -p "$CACHE"
 # it while MariaDB + the JVM boot. A missing dist means the window renders
 # blank on Windows, so materialise it from the committed stub when absent.
 if [[ ! -f "$DESKTOP/dist/index.html" ]]; then
-  mkdir -p "$DESKTOP/dist"
+  mkdir -p "$DESKTOP/dist/fonts" "$DESKTOP/dist/textures"
   cp "$SCRIPT_DIR/splash-stub.html" "$DESKTOP/dist/index.html"
-  echo "   splash: copied splash-stub.html -> dist/index.html"
+  cp "$ROOT/frontend/app/fonts/cormorant/cormorant-garamond-latin-400-normal.woff2" \
+    "$ROOT/frontend/app/fonts/cormorant/cormorant-garamond-latin-400-italic.woff2" \
+    "$ROOT/frontend/app/fonts/manrope/manrope-latin-400-normal.woff2" \
+    "$ROOT/frontend/app/fonts/manrope/manrope-latin-600-normal.woff2" \
+    "$ROOT/frontend/app/fonts/geist-mono/geist-mono-latin-400-normal.woff2" \
+    "$DESKTOP/dist/fonts/"
+  cp "$ROOT/frontend/public/textures/paper-grain.png" "$DESKTOP/dist/textures/"
+  echo "   splash: copied splash-stub.html + assets -> dist/"
 fi
 
 fetch() { # fetch <url> <dest-file>
@@ -65,6 +72,17 @@ if [[ -z "$JAR" || ! -f "$JAR" ]]; then
   exit 1
 fi
 echo "   using $JAR"
+# The Windows installer's UI is this JAR's classpath:/static. Verify the
+# current desktop export is inside it, not a previous release's.
+if [[ -f "$ROOT/frontend/out/index.html" ]]; then
+  if ! unzip -p "$JAR" BOOT-INF/classes/static/index.html | cmp -s - "$ROOT/frontend/out/index.html"; then
+    echo "error: $JAR does not contain the current frontend/out/index.html." >&2
+    echo "       Run: cd frontend && bun run build:desktop" >&2
+    echo "       then: cd backend && ./gradlew clean bootJar -Pdesktop=true" >&2
+    exit 1
+  fi
+  echo "   UI:   jar contains frontend/out/index.html"
+fi
 
 echo "── 2. Temurin 21 JRE (Windows x64) ──"
 JRE_ZIP="$CACHE/temurin-21-jre-windows-x64.zip"

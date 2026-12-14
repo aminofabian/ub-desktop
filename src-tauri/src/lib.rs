@@ -25,7 +25,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{window::Color, AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 
 mod backend;
 mod bundle;
@@ -126,6 +126,7 @@ pub fn run() {
             .title("Kiosk")
             .inner_size(1280.0, 800.0)
             .min_inner_size(1024.0, 700.0)
+            .background_color(Color(244, 241, 234, 255)) // splash paper, no white flash
             .resizable(true)
             .decorations(true)
             .visible(true)
@@ -357,6 +358,18 @@ fn surface_splash(app: &AppHandle, splash_url: Option<&Url>, params: &[(&str, St
     }
 }
 
+/// Push a boot stage into the already-open splash page (without reloading it).
+/// The page guards its own hook, so a call that lands before the script runs —
+/// or after the window has navigated away — is harmless.
+fn surface_boot_progress(app: &AppHandle, stage: &str, percent: u8) {
+    if let Some(window) = app.get_webview_window("main") {
+        let payload = serde_json::json!({ "stage": stage, "percent": percent });
+        let _ = window.eval(&format!(
+            "window.__kioskBoot && window.__kioskBoot({payload});"
+        ));
+    }
+}
+
 /// Start MariaDB + the JVM off the main thread. Stores each child in
 /// [`AppState`] the moment it is spawned; on success navigates the window to
 /// the backend URL, on failure surfaces the error on the splash page (plus a
@@ -388,6 +401,7 @@ fn boot_stack(
                 supervisor.backend_port()
             )));
         }
+        surface_boot_progress(&app, "backroom", 14);
         let mariadb = supervisor
             .start_mariadb()
             .map_err(|e| BootError::failed(format!("MariaDB failed to start: {e}")))?;
@@ -396,6 +410,7 @@ fn boot_stack(
             return Err(BootError::cancelled());
         }
         state.mariadb.lock().unwrap().replace(mariadb);
+        surface_boot_progress(&app, "database", 40);
 
         let backend = supervisor
             .start_backend()
@@ -408,9 +423,14 @@ fn boot_stack(
             return Err(BootError::cancelled());
         }
         state.backend.lock().unwrap().replace(backend);
+        surface_boot_progress(&app, "shelves", 58);
 
         supervisor
-            .wait_backend_healthy(&state.backend, &state.abort)
+            .wait_backend_healthy(&state.backend, &state.abort, &|stage| {
+                if stage == "counter" {
+                    surface_boot_progress(&app, "counter", 88);
+                }
+            })
             .map_err(|e| {
                 if aborted(&state) {
                     BootError::cancelled()
@@ -424,6 +444,11 @@ fn boot_stack(
     match boot {
         Ok(()) => {
             let url = supervisor.backend_url();
+            // Let the splash's last bar settle (and its "Open for business"
+            // line land) before the app replaces the page. This is a rare,
+            // first-time moment and the short beat is deliberate.
+            surface_boot_progress(&app, "ready", 100);
+            std::thread::sleep(Duration::from_millis(650));
             log::info!("Backend healthy at {url}. Navigating main window.");
             if let Some(window) = app.get_webview_window("main") {
                 if let Ok(parsed) = Url::parse(&url) {

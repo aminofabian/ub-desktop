@@ -213,11 +213,16 @@ fi
 
 # ── 5. Build the Windows installer (cross-compile) ─────────────────────────
 say "5/7  Windows installer (cargo-xwin cross-build)"
-# tauri-build copies the resources (JRE/MariaDB/jar) into target/*/build/resources
+# tauri-build copies the resources (JRE/MariaDB/jar) into the target tree
 # preserving their read-only permissions, so the NEXT build fails with EACCES
 # trying to overwrite them. Clear the stale copies first — this bites every
-# second build after the first.
-rm -rf "$SRC"/target/*/debug/build/resources "$SRC"/target/*/release/build/resources 2>/dev/null || true
+# second build after the first. The cross-compiled Windows target uses
+# target/<triple>/<profile>/resources; native macOS uses target/<profile>/.
+rm -rf \
+  "$SRC"/target/*/debug/build/resources \
+  "$SRC"/target/*/release/build/resources \
+  "$SRC"/target/*/debug/resources \
+  "$SRC"/target/*/release/resources 2>/dev/null || true
 if [ "$(uname)" = "Darwin" ]; then
   LLVM_BIN="$(brew --prefix llvm 2>/dev/null)/bin"
   LLD_BIN="$(brew --prefix lld 2>/dev/null)/bin"

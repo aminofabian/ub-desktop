@@ -153,11 +153,21 @@ pub fn wait_healthy(
     app_data: &Path,
     backend_state: &Mutex<Option<ChildProcess>>,
     abort: &AtomicBool,
+    on_progress: &dyn Fn(&str),
 ) -> io::Result<()> {
     let url = format!("http://127.0.0.1:{port}/actuator/health");
-    let deadline = Instant::now() + HEALTH_TIMEOUT;
+    let started = Instant::now();
+    let deadline = started + HEALTH_TIMEOUT;
+    let mut counter_sent = false;
     let mut last_err: Option<String> = None;
     while Instant::now() < deadline {
+        // The splash starts as "unpacking the shelves"; after a minute in this
+        // wait it can honestly move on to "setting the counter" even though
+        // the JVM has not answered yet.
+        if !counter_sent && started.elapsed() >= Duration::from_secs(60) {
+            on_progress("counter");
+            counter_sent = true;
+        }
         // The user closed the app while we were still waiting — bail out so
         // the boot thread can clean up instead of polling into a dying app.
         if abort.load(Ordering::SeqCst) {
